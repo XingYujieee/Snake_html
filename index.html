@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Snake Spline Fitting MVP</title>
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <main class="app-shell">
+      <section class="workspace" aria-label="Snake spline fitting workspace">
+        <header class="topbar">
+          <div>
+            <p class="eyebrow">Geometry-based Vision</p>
+            <h1>Snake Spline Fitting</h1>
+          </div>
+          <div class="run-controls" aria-label="Run controls">
+            <button id="resetSnakeButton" class="secondary" type="button">重置轮廓</button>
+            <button id="stepButton" class="secondary" type="button">单步</button>
+            <button id="runButton" class="primary" type="button">开始拟合</button>
+          </div>
+        </header>
+
+        <div class="stage-wrap">
+          <canvas id="stage" width="720" height="520" aria-label="Fitting canvas"></canvas>
+          <div class="stage-overlay">
+            <span id="sourceBadge">内置形状</span>
+            <span id="iterationBadge">iter 0</span>
+          </div>
+        </div>
+
+        <footer class="timeline" aria-label="Iteration metrics">
+          <div>
+            <span class="metric-label">平均边缘距离</span>
+            <strong id="distanceMetric">0.00 px</strong>
+          </div>
+          <canvas id="energyChart" width="420" height="76" aria-label="Distance chart"></canvas>
+          <div>
+            <span class="metric-label">当前状态</span>
+            <strong id="statusText">等待初始化</strong>
+          </div>
+        </footer>
+      </section>
+
+      <aside class="inspector" aria-label="Controls">
+        <section class="panel-section">
+          <h2>输入</h2>
+          <label class="field">
+            <span>内置形状</span>
+            <select id="shapeSelect">
+              <option value="leaf">叶片</option>
+              <option value="bottle">瓶子</option>
+              <option value="crescent">月牙</option>
+              <option value="gear">齿形零件</option>
+            </select>
+          </label>
+          <div class="segmented" role="group" aria-label="Input actions">
+            <label class="file-button">
+              上传图片
+              <input id="uploadInput" type="file" accept="image/*" />
+            </label>
+            <button id="cameraButton" type="button">打开摄像头</button>
+            <button id="captureButton" type="button" disabled>拍照提取</button>
+            <button id="drawButton" type="button">开始手绘</button>
+            <button id="finishDrawButton" type="button" disabled>完成绘制</button>
+            <button id="clearDrawButton" type="button" disabled>清空手绘</button>
+          </div>
+          <video id="cameraPreview" playsinline muted></video>
+        </section>
+
+        <section class="panel-section">
+          <h2>主体提取</h2>
+          <label class="field">
+            <span>阈值</span>
+            <input id="thresholdSlider" type="range" min="0" max="255" value="128" />
+          </label>
+          <label class="check-row">
+            <input id="invertToggle" type="checkbox" />
+            <span>前景较暗</span>
+          </label>
+          <label class="check-row">
+            <input id="largestToggle" type="checkbox" checked />
+            <span>保留最大主体</span>
+          </label>
+          <button id="extractButton" class="secondary full" type="button">重新提取边缘</button>
+        </section>
+
+        <section class="panel-section">
+          <h2>初始模板</h2>
+          <label class="field">
+            <span>模板形态</span>
+            <select id="initModeSelect">
+              <option value="ellipse">居中椭圆</option>
+              <option value="wide">外扩椭圆</option>
+              <option value="offset">偏移椭圆</option>
+              <option value="noisy">扰动闭合曲线</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>控制点数</span>
+            <input id="pointCountSlider" type="range" min="24" max="140" step="4" value="56" />
+          </label>
+          <p class="hint">拖动画布上的控制点可自定义初始位置。</p>
+        </section>
+
+        <section class="panel-section">
+          <h2>拟合参数</h2>
+          <label class="field">
+            <span>边缘吸引</span>
+            <input id="edgeWeightSlider" type="range" min="0" max="1.4" step="0.02" value="0.72" />
+          </label>
+          <label class="field">
+            <span>弹性收缩</span>
+            <input id="alphaSlider" type="range" min="0" max="0.35" step="0.01" value="0.04" />
+          </label>
+          <label class="field">
+            <span>平滑刚性</span>
+            <input id="betaSlider" type="range" min="0" max="0.5" step="0.01" value="0.07" />
+          </label>
+          <label class="field">
+            <span>每帧步数</span>
+            <input id="speedSlider" type="range" min="1" max="16" step="1" value="5" />
+          </label>
+          <label class="check-row">
+            <input id="showEdgesToggle" type="checkbox" checked />
+            <span>显示边缘</span>
+          </label>
+          <label class="check-row">
+            <input id="showTrailToggle" type="checkbox" checked />
+            <span>显示迭代轨迹</span>
+          </label>
+          <div class="formula-box" aria-label="Parameter formulas">
+            <h3>参数公式</h3>
+            <p><strong>总能量</strong><code>E = ∫(α|r′(s)|² + β|r″(s)|² + E_image(r))ds</code></p>
+            <p><strong>内部矩阵</strong><code>a=2α+6β, b=-(α+4β), c=β</code></p>
+            <p><strong>隐式更新</strong><code>r_new=(A+γI)^-1(γr + f_ext)</code></p>
+            <p><strong>外部力</strong><code>f_ext = edgeWeight · forceScale · (target - r)</code></p>
+            <p><strong>角点权重</strong><code>forceScale = 1 + 1.8 · sharpness</code></p>
+          </div>
+        </section>
+      </aside>
+    </main>
+
+    <script src="./app.js"></script>
+  </body>
+</html>
